@@ -11,7 +11,21 @@ Play now moves it to the front and keeps the previous episode in the queue.
 The first row is the current episode. Removing it while playing advances to
 the next one. Manually marking the current episode pauses it and resets its
 position. Subscriptions refresh manually or approximately every 12 hours
-while connected. Offline access covers metadata and positions only.
+while connected.
+
+## Offline listening
+
+Choose **More → Download** beside an episode, or **Download** in the mini-player
+or beside a pasted video link. Open **Downloads** to see queued transfers,
+progress, file sizes and saved episodes. Downloads can use mobile data.
+Use **Cancel download** to stop a transfer or **Retry download** after an error.
+Interrupted transfers restart from the beginning.
+
+The app keeps one private audio file per video across playlists. Playback
+prefers the saved copy and shares the same listening position with streaming.
+Files stay on the device after completion. **Delete download** removes the
+file and preserves queue membership and progress. Playback then needs a
+connection the next time it loads the episode.
 
 ## Development
 
@@ -58,6 +72,15 @@ Results refer to Media3 position and track state. Extractor revision
   carrier data with Bluetooth and audible output before release. The emulator
   run did not include a packet capture, a full periodic worker interval or
   a confirmed multi-page live response.
+
+## Download checks
+
+On a separate Android 15 emulator, canceling the long example transfer
+removed its partial file. A short spoken clip finished downloading. With
+both Wi-Fi and mobile data disabled, a force-stop and relaunch restored
+the paused position at 0:08 and playback resumed from the offline copy.
+Instrumentation uses a silent fixture to check local playback without
+resolution, deletion and resuming through the source at the saved position.
 
 ## Distribution
 
