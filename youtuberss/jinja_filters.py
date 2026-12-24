@@ -20,4 +20,4 @@ def shorten(long_string):
 
 
 def cdata(content):
-    return "<![CDATA[%s]]>" % content
+    return "<![CDATA[%s]]>" % content.replace("]]>", "]]]]><![CDATA[>")

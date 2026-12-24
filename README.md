@@ -9,14 +9,18 @@ Create a `conf.json` in the project root (or set `YOUTUBERSS_CONFIG` to point el
 ```json
 {
     "api_key": "YOUR_YOUTUBE_API_KEY",
-    "flask_root": "https://youtuberss.example.org/",
-    "db_path": "local.db"
+    "flask_root": "https://youtuberss.example.org/"
 }
 ```
 
-`db_path` points to a SQLite file used only as a cache for video sizes and
-durations. It is safe to delete at any time and is flushed automatically
-when the cache schema changes.
+Feeds use the YouTube Data API only. Each page of up to 50 entries uses
+one playlistItems request and one batched videos request for durations.
+Entries with missing or zero duration are skipped. RSS enclosure sizes
+are estimates at 128 kbps. Existing `db_path` settings are ignored.
+
+Playback still requires yt-dlp to resolve a temporary URL on demand.
+The client downloads directly from YouTube. A successful feed does not
+guarantee playback if YouTube challenges the server or rejects the client.
 
 ## Running
 
@@ -70,7 +74,6 @@ services.youtuberss = {
 
 Create the JSON file on the host with mode 0600, owned by root. Use a quoted
 string for the path to keep credentials out of the Nix store. Set
-`flask_root` to the public HTTPS URL with a trailing slash and `db_path`
-to `local.db` (relative to the service's persistent /var/lib/youtuberss).
+`flask_root` to the public HTTPS URL with a trailing slash.
 Systemd passes the file as a credential. Restart youtuberss after rotating it.
 Proxy the public site to 127.0.0.1 on the configured port.

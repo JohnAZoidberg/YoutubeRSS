@@ -4,17 +4,17 @@
         xmlns:atom="http://www.w3.org/2005/Atom"
         version="2.0">
   <channel>
-    <link>{{ podcast.url }}</link>
+    <link>{{ podcast.url|e }}</link>
     <language>en-us</language><!-- not really general -->
     <!--<image>
-      <url>{{ podcast.thumbnail }}</url>
+      <url>{{ podcast.thumbnail|e }}</url>
       <title>Playlist thumbnail</title>
-      <link>{{ podcast.url }}</link>
+      <link>{{ podcast.url|e }}</link>
     </image>-->
-    <itunes:image href="{{ podcast.thumbnail }}" />
+    <itunes:image href="{{ podcast.thumbnail|e }}" />
     <title>{{ podcast.title|e }}</title>
     <itunes:explicit>no</itunes:explicit>
-    <atom:link href="{{ podcast.url }}" rel="self" type="application/rss+xml" />
+    <atom:link href="{{ podcast.url|e }}" rel="self" type="application/rss+xml" />
     {% if build_date %}
     <lastBuildDate>{{ build_date|format_date_string }}</lastBuildDate>
     <pubDate>{{ build_date|format_date_string }}</pubDate>
