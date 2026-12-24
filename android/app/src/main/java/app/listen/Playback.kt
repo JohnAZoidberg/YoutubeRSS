@@ -44,6 +44,11 @@ class Playback : MediaSessionService(), Player.Listener {
 
     // Only stable identifiers enter the session. Media3 calls this on its loading thread.
     private fun resolve(id: String): Audio {
+        val file = app.episodeFile(id)
+        if (file.isFile) {
+            app.format.value = "Offline copy"
+            return Audio(file.toURI().toString(), null, null, true)
+        }
         cached?.takeIf { it.first == id }?.let { return it.second }
         return try {
             val audio = runBlocking { app.source.resolve(id) }

@@ -24,6 +24,7 @@ import org.schabi.newpipe.extractor.stream.StreamInfo
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 open class ListenApp : Application() {
+    val downloads by lazy { Downloads(this) }
     var source: YouTubeSource = Extractor
     val commands = kotlinx.coroutines.channels.Channel<PlayerCommand>(kotlinx.coroutines.channels.Channel.UNLIMITED)
     val status = kotlinx.coroutines.flow.MutableStateFlow("")

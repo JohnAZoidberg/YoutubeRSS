@@ -77,7 +77,22 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
     var busy by remember { mutableStateOf(false) }
     val shelves by remember { db.shelves() }.collectAsState(emptyList())
     val queue by remember { db.queue() }.collectAsState(emptyList())
-    val episodes by remember(selected) { db.episodes(selected) }.collectAsState(emptyList())
+    val downloads by app.downloads.states.collectAsState(emptyMap())
+    val offline = selected == "#downloads"
+    val ids = if (offline) downloads.keys.toList() else emptyList()
+    val episodes by remember(selected, ids) {
+        if (offline) db.downloads(ids) else db.episodes(selected)
+    }.collectAsState(emptyList())
+    fun downloadAction(video: Video) {
+        val id = video.id
+        when {
+            downloads[id]?.saved == true -> scope.launch {
+                if (!app.downloads.delete(id)) message = "Couldn’t delete the download."
+            }
+            downloads[id]?.active == true -> app.downloads.cancel(id)
+            else -> app.downloads.start(video)
+        }
+    }
     val shelf = shelves.find { it.playlist.id == selected }
     fun change(video: Video, action: Edit, index: Int = 0) {
         app.commands.trySend(Command(video, action, index))
@@ -106,10 +121,17 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
     Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton({ selected = ""; upNext = false; message = "" }) { Text("Library") }
+            TextButton({
+                selected = "#downloads"
+                upNext = false
+                highlight = ""
+                unplayed = false
+                message = ""
+            }) { Text("Downloads") }
             Spacer(Modifier.weight(1f))
             TextButton({ upNext = true; message = "" }) { Text("Up Next · ${queue.size}") }
         }
-        Text(if (upNext) "Up Next" else shelf?.playlist?.title ?: "Listen",
+        Text(if (upNext) "Up Next" else if (offline) "Downloads" else shelf?.playlist?.title ?: "Listen",
             style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
@@ -155,7 +177,7 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(unplayed, { unplayed = !unplayed }, { Text("Unplayed") })
                 Spacer(Modifier.weight(1f))
-                TextButton({ refresh(selected) }, enabled = !busy) { Text("Refresh") }
+                if (!offline) TextButton({ refresh(selected) }, enabled = !busy) { Text("Refresh") }
             }
             val state = rememberLazyListState()
             LaunchedEffect(highlight, episodes.size) {
@@ -163,27 +185,40 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
                 if (index >= 0 && !unplayed) state.scrollToItem(index)
             }
             LazyColumn(Modifier.weight(1f), state) {
+                if (offline && episodes.isEmpty()) item {
+                    Text("Choose More → Download on an episode to save it here.")
+                }
                 items(episodes.filter { !unplayed || it.finished != true }) { row ->
                     val v = row.video
-                    var menu by remember { mutableStateOf(false) }
+                    val download = downloads[v.id]
+                    var menu by remember(v.id) { mutableStateOf(false) }
                     ListItem(colors = ListItemDefaults.colors(containerColor = if (v.id == highlight)
                         MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
                         headlineContent = { Text(v.title) },
                         supportingContent = {
-                            Text(when {
-                                !v.available -> "Unavailable"
-                                row.finished == true -> "Played"
-                                else -> time(row.ms ?: 0) + " / " + if (v.seconds > 0) time(v.seconds * 1000) else "—"
-                            })
+                            Column {
+                                Text(when {
+                                    !v.available && download?.saved != true -> "Unavailable"
+                                    row.finished == true -> "Played"
+                                    else -> time(row.ms ?: 0) + " / " + if (v.seconds > 0) time(v.seconds * 1000) else "—"
+                                })
+                                if (download != null) Text(download.label, color = MaterialTheme.colorScheme.primary)
+                            }
                         },
                         trailingContent = {
                             Box {
                                 TextButton({ menu = true }) { Text("More") }
                                 DropdownMenu(menu, { menu = false }) {
-                                    if (v.available) for ((label, action) in listOf("Play now" to Edit.NOW,
+                                    if (v.available || download?.saved == true) for ((label, action) in listOf("Play now" to Edit.NOW,
                                         "Play next" to Edit.NEXT, "Add to end" to Edit.END)) {
                                         DropdownMenuItem({ Text(label) }, { menu = false; change(v, action) })
                                     }
+                                    if (v.available || download != null) DropdownMenuItem({
+                                        Text(downloadActionLabel(download))
+                                    }, {
+                                        menu = false
+                                        downloadAction(v)
+                                    })
                                     DropdownMenuItem({ Text(if (row.finished == true) "Mark unplayed" else "Mark played") }, {
                                         menu = false
                                         app.commands.trySend(Mark(v, row.finished != true))
@@ -195,7 +230,9 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
                 }
             }
         }
-        queue.firstOrNull()?.let { MiniPlayer(app, player, it) }
+        queue.firstOrNull()?.let { video ->
+            MiniPlayer(app, player, video, downloads[video.id]) { downloadAction(video) }
+        }
     }
 }
 
@@ -224,8 +261,16 @@ private fun Queue(queue: List<Video>, modifier: Modifier, change: (Video, Edit, 
     }
 }
 
+private fun downloadActionLabel(state: Download?) = when {
+    state?.saved == true -> "Delete download"
+    state?.active == true -> "Cancel download"
+    state != null -> "Retry download"
+    else -> "Download"
+}
+
 @Composable
-private fun MiniPlayer(app: ListenApp, player: MediaController?, video: Video) {
+private fun MiniPlayer(app: ListenApp, player: MediaController?, video: Video,
+                       download: Download?, onDownload: () -> Unit) {
     val status by app.status.collectAsState()
     val format by app.format.collectAsState()
     var position by remember { mutableLongStateOf(0) }
@@ -244,7 +289,12 @@ private fun MiniPlayer(app: ListenApp, player: MediaController?, video: Video) {
     }
     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(video.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(video.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium)
+                TextButton(onDownload) { Text(downloadActionLabel(download)) }
+            }
+            if (download != null) Text(download.label, style = MaterialTheme.typography.bodySmall)
             Text(listOf(status, format, time(drag?.toLong() ?: position) + " / " + time(duration.takeIf { it > 0 } ?: (video.seconds * 1000).coerceAtLeast(0)))
                 .filter { it.isNotBlank() }.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall)
             Slider(drag ?: position.toFloat(), { drag = it }, valueRange = 0f..duration.coerceAtLeast(1).toFloat(),

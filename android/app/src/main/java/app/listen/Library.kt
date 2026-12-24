@@ -45,6 +45,10 @@ abstract class Library {
         LEFT JOIN Progress ON Progress.videoId=Video.id WHERE listId=:id ORDER BY ordinal""")
     abstract fun episodes(id: String): Flow<List<Episode>>
 
+    @Query("""SELECT Video.*, ms, finished FROM Video LEFT JOIN Progress ON Progress.videoId=Video.id
+        WHERE Video.id IN (:ids) ORDER BY title""")
+    abstract fun downloads(ids: List<String>): Flow<List<Episode>>
+
     @Query("""SELECT Video.* FROM Queued JOIN Video ON Queued.videoId=Video.id ORDER BY ordinal""")
     abstract fun queue(): Flow<List<Video>>
 
