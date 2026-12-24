@@ -13,6 +13,18 @@ the next one. Manually marking the current episode pauses it and resets its
 position. Subscriptions refresh manually or approximately every 12 hours
 while connected.
 
+## Episode details
+
+Tap an episode title in a playlist, Downloads, Up Next or the mini-player.
+The details sheet shows the channel, publication date, duration, view count
+and description when available. Tap the channel name for its YouTube page
+or **Open in YouTube** for the original video. Opening details leaves the
+queue unchanged.
+
+The first lookup needs a connection unless playback or a download already
+saved the metadata. Details are cached by video ID. Use **Refresh details**
+to update them, including the view count.
+
 ## Offline listening
 
 Choose **More → Download** beside an episode, or **Download** in the mini-player
