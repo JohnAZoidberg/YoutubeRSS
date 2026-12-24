@@ -3,3 +3,7 @@ local.properties
 .kotlin/
 build/
 .idea/
+
+*.p12
+*.jks
+*.keystore

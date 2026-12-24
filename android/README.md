@@ -13,6 +13,18 @@ the next one. Manually marking the current episode pauses it and resets its
 position. Subscriptions refresh manually or approximately every 12 hours
 while connected.
 
+## Install and update
+
+In Obtainium, choose **Add App**, enter `https://github.com/JohnAZoidberg/YoutubeRSS`,
+exclude prereleases and install **Listen**. Stable releases have one universal
+APK, [listen.apk](https://github.com/JohnAZoidberg/YoutubeRSS/releases/latest/download/listen.apk).
+The [rolling preview](https://github.com/JohnAZoidberg/YoutubeRSS/releases/download/2026-build/listen.apk)
+is for manual testing.
+
+Release builds use `app.listen`. Debug builds retain `app.listen.playlisttrial`
+so the two can coexist. Their playlists, progress and downloads are separate.
+Keep any existing debug installation until you no longer need its data.
+
 ## Episode details
 
 Tap an episode title in a playlist, Downloads, Up Next or the mini-player.
@@ -94,9 +106,34 @@ the paused position at 0:08 and playback resumed from the offline copy.
 Instrumentation uses a silent fixture to check local playback without
 resolution, deletion and resuming through the source at the saved position.
 
-## Distribution
+## Publishing
 
-The Android build depends on Team NewPipe's NewPipeExtractor (GPL-3.0-or-later).
-The Gradle wrapper is from Gradle (Apache-2.0). The Python service is separate.
-Before distributing Android binaries, settle the Android source license,
-include dependency notices and license texts, and prepare corresponding source.
+Pushes to `2026` run the release tests and lint, build the APK and update
+the `2026-build` prerelease. For stable releases, increase both versionCode
+and versionName in app/build.gradle, commit, push, then push a new tag
+matching the versionName, for example `v0.1.0`. GitHub Actions checks the
+tag and signing certificate before publishing. Use a new version for every
+stable update. Keep the workflow and release tags restricted to trusted
+maintainers.
+
+The GitHub Actions repository secrets ANDROID_KEYSTORE_BASE64 and
+ANDROID_KEYSTORE_PASSWORD hold the shared Blading Tag PKCS12 and its
+password. Keep both backed up outside Git. Access to change signing
+workflows can affect every app using that key. The expected SHA-256
+certificate fingerprint is
+`d8d12ec32789a1def2d51edfb35951bdb2c10b4c2e90eeda048a00f4d8506792`.
+
+To build the unsigned release locally with the same toolchain, install
+Android build tools 36.0.0 and run from android/ with JDK 17.
+
+```sh
+./gradlew :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+```
+
+## License and source
+
+Listen is distributed under [GPL-3.0-or-later](LICENSE), without warranty.
+The Python project retains its [BSD license](../LICENSE). See [third-party
+notices](NOTICE.md). The source archive on each GitHub release contains
+the app sources, Gradle wrapper and build files. The release notes link
+to the corresponding revision.

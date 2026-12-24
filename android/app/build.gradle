@@ -8,12 +8,15 @@ android {
     namespace = 'app.listen'
     compileSdk = 36
     defaultConfig {
-        applicationId = 'app.listen.playlisttrial'
+        applicationId = 'app.listen'
         minSdk = 33
         targetSdk = 36
-        versionCode = 1
-        versionName = '0.1'
+        versionCode = 1000
+        versionName = '0.1.0'
         testInstrumentationRunner = 'app.listen.TestRunner'
+    }
+    buildTypes {
+        debug { applicationIdSuffix = '.playlisttrial' }
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -37,4 +40,10 @@ dependencies {
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     androidTestImplementation 'androidx.compose.ui:ui-test-junit4:1.7.8'
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.hostTests.get(com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE).enable = true
+    }
 }

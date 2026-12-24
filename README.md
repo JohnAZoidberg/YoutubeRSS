@@ -2,6 +2,10 @@
 
 Convert any YouTube playlist or channel into a podcast RSS feed you can subscribe to with your favourite podcast player.
 
+For standalone Android listening, see [Listen](android/README.md). Install
+[the signed APK](https://github.com/JohnAZoidberg/YoutubeRSS/releases/latest/download/listen.apk)
+or add this repository to Obtainium with prereleases excluded.
+
 ## Configuration
 
 Create a `conf.json` in the project root (or set `YOUTUBERSS_CONFIG` to point elsewhere):

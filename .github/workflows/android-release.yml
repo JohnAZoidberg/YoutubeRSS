@@ -1,0 +1,88 @@
+name: Android release
+
+on:
+  push:
+    branches: ['2026']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: "!github.event.deleted && (github.ref_type == 'branch' || github.event.created)"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Install SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
+      - name: Test and build Listen
+        working-directory: android
+        run: ./gradlew :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+      - name: Check release identity
+        working-directory: android/app/build/outputs/apk/release
+        run: |
+          jq -e '.applicationId == "app.listen" and (.elements | length == 1)' output-metadata.json
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$(jq -r '.elements[0].versionName' output-metadata.json)"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 2
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency: android-release-${{ github.ref }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: unsigned
+      - name: Install signer
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
+      - name: Sign and verify release certificate
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -eu
+          : "${KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}"
+          : "${KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
+          store=$(mktemp)
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$store"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$signer" sign --ks "$store" --ks-pass env:KEYSTORE_PASSWORD --out listen.apk app-release-unsigned.apk
+          "$signer" verify --print-certs listen.apk > certificate.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: d8d12ec32789a1def2d51edfb35951bdb2c10b4c2e90eeda048a00f4d8506792' certificate.txt
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          notes="Listen for Android 13+. [Source and build instructions]($GITHUB_SERVER_URL/$GH_REPO/tree/$GITHUB_SHA/android)."
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "Listen $GITHUB_REF_NAME" \
+              --notes "$notes Add $GITHUB_SERVER_URL/$GH_REPO in Obtainium for updates." listen.apk
+          elif [[ "$(gh api "repos/$GH_REPO/commits/2026" --jq .sha)" == "$GITHUB_SHA" ]]; then
+            if gh release view 2026-build >/dev/null 2>&1; then
+              gh release upload 2026-build listen.apk --clobber
+              gh api --method PATCH "repos/$GH_REPO/git/refs/tags/2026-build" -f sha="$GITHUB_SHA" -F force=true
+              gh release edit 2026-build --notes "$notes" --prerelease
+            else
+              gh release create 2026-build --target "$GITHUB_SHA" --prerelease --latest=false \
+                --title "Listen preview (2026)" --notes "$notes" listen.apk
+            fi
+          fi
