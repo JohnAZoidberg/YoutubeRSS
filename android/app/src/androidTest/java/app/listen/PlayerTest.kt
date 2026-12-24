@@ -31,7 +31,7 @@ class PlayerTest {
         val videoId = "offline1234"
         val local = app.episodeFile(videoId)
         runBlocking {
-            file.inputStream().use { saveAudio(local, it, file.length()) {} }
+            saveAudio(local) { out -> file.inputStream().use { it.copyTo(out) } }
         }
         ui.runOnIdle {
             app.source = YouTubeSource { id ->

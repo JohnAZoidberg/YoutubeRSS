@@ -14,6 +14,7 @@ import okhttp3.Request
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 
 private const val TAG = "offline-audio"
 private const val PREFIX = "episode:"
@@ -81,30 +82,72 @@ class Downloads(private val app: ListenApp) {
     }
 }
 
+private const val CHUNK = 1024L * 1024
+private val rangePattern = Regex("""bytes (\d+)-(\d+)/(\d+)""")
+private class Rejected(val status: Int) : IOException()
+
 // Publish only a complete response. Interrupted transfers never become playable.
-suspend fun saveAudio(file: File, input: InputStream, length: Long, progress: suspend (Long) -> Unit) {
+internal suspend fun saveAudio(file: File, write: suspend (OutputStream) -> Unit) {
     val dir = requireNotNull(file.parentFile)
     dir.mkdirs()
     val temp = File.createTempFile(file.name, ".part", dir)
     try {
-        var written = 0L
-        temp.outputStream().use { out ->
-            val bytes = ByteArray(65536)
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val n = input.read(bytes)
-                if (n < 0) break
-                out.write(bytes, 0, n)
-                written += n
-                progress(written)
-            }
-        }
+        temp.outputStream().use { write(it) }
         currentCoroutineContext().ensureActive()
-        if (written == 0L || (length >= 0 && written != length) || !temp.renameTo(file))
-            throw IOException("Incomplete audio")
+        if (temp.length() == 0L || !temp.renameTo(file)) throw IOException("Incomplete audio")
     } finally {
         temp.delete()
     }
+}
+
+private suspend fun copyResponse(
+    input: InputStream, out: OutputStream, expected: Long, progress: suspend (Long) -> Unit
+) {
+    val bytes = ByteArray(65536)
+    var written = 0L
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val n = input.read(bytes)
+        if (n < 0) break
+        written += n
+        if (expected >= 0 && written > expected) throw IOException("Excess audio data")
+        out.write(bytes, 0, n)
+        progress(written)
+    }
+    if (expected >= 0 && written != expected) throw IOException("Truncated audio")
+}
+
+internal suspend fun downloadAudio(
+    file: File, url: String, http: OkHttpClient = client, progress: suspend (Long, Long) -> Unit
+) = saveAudio(file) { out ->
+    val request = Request.Builder().url(url).header("Accept-Encoding", "identity")
+    var offset = 0L
+    var length = -1L
+    do {
+        currentCoroutineContext().ensureActive()
+        val end = if (length < 0) CHUNK - 1 else minOf(length - 1, offset + CHUNK - 1)
+        val part = request.header("Range", "bytes=$offset-$end").build()
+        http.newCall(part).execute().use { response ->
+            if (response.code == 200 && offset == 0L && response.header("Content-Range") == null) {
+                // A server that ignores Range can still supply a complete file.
+                val body = requireNotNull(response.body)
+                copyResponse(body.byteStream(), out, body.contentLength()) { progress(it, body.contentLength()) }
+                return@saveAudio
+            }
+            if (response.code != 206) throw Rejected(response.code)
+            val range = rangePattern.matchEntire(response.header("Content-Range").orEmpty())
+                ?: throw IOException("Missing or malformed Content-Range")
+            val (start, last, total) = range.destructured
+            if (length < 0) length = total.toLong()
+            val expectedEnd = minOf(end, length - 1)
+            if (length <= offset || total.toLong() != length || start.toLong() != offset ||
+                last.toLong() != expectedEnd) throw IOException("Inconsistent audio range")
+            copyResponse(requireNotNull(response.body).byteStream(), out, expectedEnd - offset + 1) {
+                progress(offset + it, length)
+            }
+            offset = expectedEnd + 1
+        }
+    } while (offset < length)
 }
 
 class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -135,22 +178,19 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             var rejected: Int
             do {
                 val audio = app.source.resolve(id)
-                val request = Request.Builder().url(audio.url).build()
-                rejected = client.newCall(request).execute().use { response ->
-                    if (response.code == 200) {
-                        val body = requireNotNull(response.body)
-                        val length = body.contentLength()
-                        var next = 0L
-                        saveAudio(file, body.byteStream(), length) { total ->
-                            if (SystemClock.elapsedRealtime() >= next) {
-                                val label = if (length > 0) "${total * 100 / length}% of ${size(length)}" else size(total)
-                                setProgress(workDataOf("label" to "Downloading · $label"))
-                                next = SystemClock.elapsedRealtime() + 500
-                            }
+                var next = 0L
+                try {
+                    downloadAudio(file, audio.url) { total, length ->
+                        if (SystemClock.elapsedRealtime() >= next) {
+                            val label = if (length > 0) "${total * 100 / length}% of ${size(length)}" else size(total)
+                            setProgress(workDataOf("label" to "Downloading · $label"))
+                            next = SystemClock.elapsedRealtime() + 500
                         }
-                        return@withContext Result.success()
                     }
-                    response.code
+                    return@withContext Result.success()
+                } catch (e: Rejected) {
+                    // A fresh URL may refer to a different encoding. Restart from byte zero.
+                    rejected = e.status
                 }
             } while (retry.allow(rejected))
             Result.failure(workDataOf("error" to "Download failed · HTTP $rejected"))

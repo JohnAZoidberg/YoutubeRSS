@@ -43,7 +43,8 @@ Choose **More → Download** beside an episode, or **Download** in the mini-play
 or beside a pasted video link. Open **Downloads** to see queued transfers,
 progress, file sizes and saved episodes. Downloads can use mobile data.
 Use **Cancel download** to stop a transfer or **Retry download** after an error.
-Interrupted transfers restart from the beginning.
+Listen requests audio in sequential 1 MiB ranges and checks each response
+before publishing the complete file. Interrupted transfers restart from the beginning.
 
 The app keeps one private audio file per video across playlists. Playback
 prefers the saved copy and shares the same listening position with streaming.
