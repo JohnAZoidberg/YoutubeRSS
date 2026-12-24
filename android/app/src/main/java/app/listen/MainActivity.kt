@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
@@ -61,10 +62,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun time(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
+internal fun time(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
 
 @Composable
 private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
+    var detailVideo by rememberSaveable { mutableStateOf<Video?>(null) }
+    val showDetails: (Video) -> Unit = { detailVideo = it }
+    detailVideo?.let { EpisodeSheet(app, it) { detailVideo = null } }
     val db = app.library
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -139,7 +143,7 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
         if (upNext) {
-            Queue(queue, Modifier.weight(1f), ::change)
+            Queue(queue, Modifier.weight(1f), ::change, showDetails)
         } else if (selected.isEmpty()) {
             OutlinedTextField(input, { input = it; message = "" }, Modifier.fillMaxWidth(),
                 label = { Text("YouTube playlist or video") }, singleLine = true)
@@ -199,7 +203,8 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
                     val v = row.video
                     val download = downloads[v.id]
                     var menu by remember(v.id) { mutableStateOf(false) }
-                    ListItem(colors = ListItemDefaults.colors(containerColor = if (v.id == highlight)
+                    ListItem(modifier = Modifier.clickable(onClickLabel = "Episode details") { showDetails(v) },
+                        colors = ListItemDefaults.colors(containerColor = if (v.id == highlight)
                         MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
                         headlineContent = { Text(v.title) },
                         supportingContent = {
@@ -216,6 +221,10 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
                             Box {
                                 TextButton({ menu = true }) { Text("More") }
                                 DropdownMenu(menu, { menu = false }) {
+                                    DropdownMenuItem({ Text("Episode details") }, {
+                                        menu = false
+                                        showDetails(v)
+                                    })
                                     if (v.available || download?.saved == true) for ((label, action) in listOf("Play now" to Edit.NOW,
                                         "Play next" to Edit.NEXT, "Add to end" to Edit.END)) {
                                         DropdownMenuItem({ Text(label) }, { menu = false; change(v, action) })
@@ -238,18 +247,21 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
             }
         }
         queue.firstOrNull()?.let { video ->
-            MiniPlayer(app, player, video, downloads[video.id]) { downloadAction(video) }
+            MiniPlayer(app, player, video, downloads[video.id], showDetails) { downloadAction(video) }
         }
     }
 }
 
 @Composable
-private fun Queue(queue: List<Video>, modifier: Modifier, change: (Video, Edit, Int) -> Unit) {
+private fun Queue(queue: List<Video>, modifier: Modifier, change: (Video, Edit, Int) -> Unit,
+                  showDetails: (Video) -> Unit) {
     val state = rememberLazyListState()
     LazyColumn(modifier, state) {
         if (queue.isEmpty()) item { Text("Choose Play next or Add to end from a playlist.") }
         itemsIndexed(queue, key = { _, video -> video.id }) { i, video ->
-            ListItem(headlineContent = { Text(video.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            ListItem(headlineContent = { Text(video.title,
+                    Modifier.clickable(onClickLabel = "Episode details") { showDetails(video) },
+                    maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 leadingContent = {
                     if (i == 0) Text("Now") else Text("☰", Modifier.pointerInput(queue) {
                         var y = 0f
@@ -277,7 +289,7 @@ private fun downloadActionLabel(state: Download?) = when {
 
 @Composable
 private fun MiniPlayer(app: ListenApp, player: MediaController?, video: Video,
-                       download: Download?, onDownload: () -> Unit) {
+                       download: Download?, showDetails: (Video) -> Unit, onDownload: () -> Unit) {
     val status by app.status.collectAsState()
     val format by app.format.collectAsState()
     var position by remember { mutableLongStateOf(0) }
@@ -297,7 +309,9 @@ private fun MiniPlayer(app: ListenApp, player: MediaController?, video: Video,
     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(video.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                Text(video.title, Modifier.weight(1f).clickable(onClickLabel = "Episode details") {
+                    showDetails(video)
+                }, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium)
                 TextButton(onDownload) { Text(downloadActionLabel(download)) }
             }

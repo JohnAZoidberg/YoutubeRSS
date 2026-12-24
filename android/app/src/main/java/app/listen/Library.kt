@@ -31,7 +31,7 @@ val addEpisodeDetails = object : Migration(1, 2) {
 
 @Entity data class Playlist(@PrimaryKey val id: String, val title: String)
 @Entity data class Video(@PrimaryKey val id: String, val title: String, val seconds: Long = 0,
-                         val available: Boolean = true)
+                         val available: Boolean = true) : java.io.Serializable
 @Entity(primaryKeys = ["listId","ordinal"])
 data class Entry(val listId: String, val ordinal: Int, val videoId: String)
 @Entity data class Progress(@PrimaryKey val videoId: String, val ms: Long, val finished: Boolean)
