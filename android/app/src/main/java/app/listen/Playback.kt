@@ -44,12 +44,15 @@ class Playback : MediaSessionService(), Player.Listener {
 
     // Only stable identifiers enter the session. Media3 calls this on its loading thread.
     private fun resolve(id: String): Audio {
+        // Range requests must use the same encoding until Media3 is prepared again.
+        cached?.takeIf { it.first == id }?.let { return it.second }
         val file = app.episodeFile(id)
         if (file.isFile) {
             app.format.value = "Offline copy"
-            return Audio(file.toURI().toString(), null, null, true)
+            val local = Audio(file.toURI().toString(), null, null, true, offline = true)
+            cached = id to local
+            return local
         }
-        cached?.takeIf { it.first == id }?.let { return it.second }
         return try {
             val audio = runBlocking { app.source.resolve(id) }
             cached = id to audio
@@ -113,6 +116,17 @@ class Playback : MediaSessionService(), Player.Listener {
         if (current?.id == head?.id) {
             if (explicit) {
                 retry = Retry()
+                val source = cached?.second
+                if (source != null && head != null) {
+                    val saved = withContext(Dispatchers.IO) { app.episodeFile(head.id).isFile }
+                    if (saved != source.offline) {
+                        val item = player.currentMediaItem
+                        val position = player.currentPosition
+                        player.stop()
+                        cached = null
+                        if (item != null) player.setMediaItem(item, position)
+                    }
+                }
                 if (player.playbackState == Player.STATE_IDLE) player.prepare()
                 player.play()
             }

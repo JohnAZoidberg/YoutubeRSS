@@ -90,7 +90,10 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
                 if (!app.downloads.delete(id)) message = "Couldn’t delete the download."
             }
             downloads[id]?.active == true -> app.downloads.cancel(id)
-            else -> app.downloads.start(video)
+            else -> scope.launch {
+                db.ensure(video)
+                app.downloads.start(video)
+            }
         }
     }
     val shelf = shelves.find { it.playlist.id == selected }
@@ -160,6 +163,10 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
                         input = ""
                     }
                 }, enabled = player != null) { Text("Play now") }
+                if (list == null && video != null) TextButton({
+                    focus.clearFocus()
+                    downloadAction(Video(video, video))
+                }) { Text(downloadActionLabel(downloads[video])) }
             }
             LazyColumn(Modifier.weight(1f)) {
                 if (shelves.isEmpty()) item { Text("Share a playlist from YouTube or paste its link here.", Modifier.padding(vertical = 24.dp)) }

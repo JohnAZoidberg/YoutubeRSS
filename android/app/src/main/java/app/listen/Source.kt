@@ -72,7 +72,7 @@ fun videoId(input: String): String? {
     return candidate?.takeIf(id::matches)
 }
 
-class Audio(val url: String, val format: MediaFormat?, val codec: String?, val progressive: Boolean)
+class Audio(val url: String, val format: MediaFormat?, val codec: String?, val progressive: Boolean, val offline: Boolean = false)
 
 fun selectAudio(options: List<Audio>) = options.firstOrNull {
     it.progressive && it.url.startsWith("https://") && when (it.format) {

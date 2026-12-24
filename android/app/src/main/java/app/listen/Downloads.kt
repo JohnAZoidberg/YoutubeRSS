@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.os.SystemClock
 import android.content.pm.ServiceInfo
 import androidx.work.*
 import kotlinx.coroutines.*
@@ -18,9 +19,9 @@ private const val TAG = "offline-audio"
 private const val PREFIX = "episode:"
 private val client = OkHttpClient()
 
-fun Context.episodeFile(id: String): File {
+fun ListenApp.episodeFile(id: String): File {
     require(videoId(id) == id)
-    return noBackupFilesDir.resolve("episodes/$id.audio")
+    return downloads.directory.resolve("$id.audio")
 }
 
 data class Download(val label: String, val saved: Boolean = false, val active: Boolean = false)
@@ -28,6 +29,13 @@ data class Download(val label: String, val saved: Boolean = false, val active: B
 private fun size(bytes: Long) = "%.1f MB".format(bytes / 1_000_000.0)
 
 class Downloads(private val app: ListenApp) {
+    // Initialized once per process, before any worker can create its temporary file.
+    internal val directory by lazy {
+        app.noBackupFilesDir.resolve("episodes").also { dir ->
+            dir.listFiles()?.filter { it.extension == "part" }?.forEach { it.delete() }
+        }
+    }
+
     private val manager get() = WorkManager.getInstance(app)
     private val changes = MutableStateFlow(0)
 
@@ -44,7 +52,7 @@ class Downloads(private val app: ListenApp) {
                 else -> Unit
             }
         }
-        app.noBackupFilesDir.resolve("episodes").listFiles()?.forEach {
+        directory.listFiles()?.forEach {
             if (it.extension == "audio" && it.length() > 0)
                 states[it.nameWithoutExtension] = Download("Downloaded · ${size(it.length())}", saved = true)
         }
@@ -134,10 +142,10 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                         val length = body.contentLength()
                         var next = 0L
                         saveAudio(file, body.byteStream(), length) { total ->
-                            if (total >= next) {
+                            if (SystemClock.elapsedRealtime() >= next) {
                                 val label = if (length > 0) "${total * 100 / length}% of ${size(length)}" else size(total)
                                 setProgress(workDataOf("label" to "Downloading · $label"))
-                                next = total + 256 * 1024
+                                next = SystemClock.elapsedRealtime() + 500
                             }
                         }
                         return@withContext Result.success()

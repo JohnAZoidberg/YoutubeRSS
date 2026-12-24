@@ -27,6 +27,12 @@ class PlayerTest {
             put(ByteArray(size) { 128.toByte() })
         }.array())
         val attempts = AtomicInteger()
+        val resolutions = AtomicInteger()
+        val videoId = "offline1234"
+        val local = app.episodeFile(videoId)
+        runBlocking {
+            file.inputStream().use { saveAudio(local, it, file.length()) {} }
+        }
         ui.runOnIdle {
             app.source = YouTubeSource { id ->
                 if (id == "blocked1234") {
@@ -34,10 +40,11 @@ class PlayerTest {
                     throw InvalidResponseCodeException(403, "Forbidden", null, emptyMap(),
                         DataSpec(android.net.Uri.EMPTY), byteArrayOf())
                 }
+                resolutions.incrementAndGet()
                 Audio(file.toURI().toString(), null, "PCM", true)
             }
         }
-        ui.onNode(hasSetTextAction()).performTextInput("y3FBkaiQajw")
+        ui.onNode(hasSetTextAction()).performTextInput(videoId)
         ui.onNodeWithText("Play now").performClick()
         ui.waitUntil(10000) { app.status.value == "Playing" }
         ui.waitUntil(5000) { ui.onAllNodesWithText("Pause").fetchSemanticsNodes().isNotEmpty() }
@@ -51,11 +58,17 @@ class PlayerTest {
             assertTrue(ui.activity.controller!!.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO))
             assertFalse(ui.activity.controller!!.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO))
         }
+        assertEquals(0, resolutions.get())
+        assertEquals("Offline copy", app.format.value)
+        runBlocking { assertTrue(app.downloads.delete(videoId)) }
+        assertFalse(local.exists())
         ui.activityRule.scenario.recreate()
         ui.waitUntil(5000) { ui.activity.controller != null }
         ui.onNodeWithText("Play").performClick()
         ui.waitUntil(5000) { app.status.value == "Playing" }
 
+        assertEquals(1, resolutions.get())
+        ui.runOnIdle { assertTrue(ui.activity.controller!!.currentPosition >= 30000) }
         app.commands.trySend(Command(Video("third123456", "Third"), Edit.END))
         app.commands.trySend(Command(Video("blocked1234", "Second"), Edit.NEXT))
         ui.waitUntil(5000) { runBlocking { app.library.ids().size == 3 } }
@@ -63,7 +76,7 @@ class PlayerTest {
         ui.waitUntil(15000) { app.status.value.contains("403") }
         assertEquals(2, attempts.get())
         runBlocking {
-            assertTrue(app.library.progress("y3FBkaiQajw")!!.finished)
+            assertTrue(app.library.progress(videoId)!!.finished)
             assertEquals(listOf("blocked1234", "third123456"), app.library.ids())
         }
     }
