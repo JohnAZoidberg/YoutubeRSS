@@ -10,6 +10,8 @@
       forAllSystems = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
     in
     {
+      nixosModules.default = import ./module.nix self;
+
       devShells = forAllSystems (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
@@ -48,9 +50,9 @@
               ps.yt-dlp
               ps.gunicorn
             ])}/bin/gunicorn \
-              --bind 0.0.0.0:8080 \
+              --bind "''${YOUTUBERSS_BIND:-0.0.0.0:8080}" \
               --workers 2 \
-              --timeout 120 \
+              --timeout "''${YOUTUBERSS_TIMEOUT:-120}" \
               wsgi:app "$@"
           '';
         }

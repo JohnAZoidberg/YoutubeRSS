@@ -55,3 +55,22 @@ The `limit` query parameter limits the number of videos included in the feed. Us
 You can also get the audio of a single video directly:
 
 - `/converter/file/<video_id>` — redirects to the audio stream URL
+
+### NixOS service
+
+Import `youtuberss.nixosModules.default` from this flake and configure:
+
+```nix
+services.youtuberss = {
+  enable = true;
+  configFile = "/var/lib/youtuberss-secrets/conf.json";
+  port = 8080;
+};
+```
+
+Create the JSON file on the host with mode 0600, owned by root. Use a quoted
+string for the path to keep credentials out of the Nix store. Set
+`flask_root` to the public HTTPS URL with a trailing slash and `db_path`
+to `local.db` (relative to the service's persistent /var/lib/youtuberss).
+Systemd passes the file as a credential. Restart youtuberss after rotating it.
+Proxy the public site to 127.0.0.1 on the configured port.
