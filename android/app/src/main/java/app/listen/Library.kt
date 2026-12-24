@@ -2,9 +2,32 @@ package app.listen
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.work.*
 import kotlinx.coroutines.flow.Flow
 import java.util.concurrent.TimeUnit
+
+@Entity
+data class EpisodeDetails(
+    @PrimaryKey val videoId: String,
+    val title: String,
+    val channel: String,
+    val channelUrl: String,
+    val description: String,
+    val published: String?,
+    val seconds: Long,
+    val views: Long
+)
+
+val addEpisodeDetails = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE EpisodeDetails (
+            videoId TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, channel TEXT NOT NULL,
+            channelUrl TEXT NOT NULL, description TEXT NOT NULL, published TEXT,
+            seconds INTEGER NOT NULL, views INTEGER NOT NULL)""")
+    }
+}
 
 @Entity data class Playlist(@PrimaryKey val id: String, val title: String)
 @Entity data class Video(@PrimaryKey val id: String, val title: String, val seconds: Long = 0,
@@ -35,6 +58,14 @@ fun edit(ids: List<String>, id: String, action: Edit, index: Int = 0): List<Stri
 
 @Dao
 abstract class Library {
+    @Query("SELECT * FROM EpisodeDetails WHERE videoId=:id")
+    abstract suspend fun details(id: String): EpisodeDetails?
+
+    @Upsert abstract suspend fun save(details: EpisodeDetails)
+
+    @Query("UPDATE Video SET title=:title, seconds=:seconds WHERE id=:id AND title=id")
+    abstract suspend fun fillTitle(id: String, title: String, seconds: Long)
+
     @Query("""SELECT Playlist.*, count(Entry.videoId) AS remaining FROM Playlist
         LEFT JOIN Entry ON Entry.listId=Playlist.id AND NOT EXISTS
         (SELECT 1 FROM Progress WHERE Progress.videoId=Entry.videoId AND finished=1)
@@ -89,8 +120,8 @@ abstract class Library {
     }
 }
 
-@Database(entities = [Playlist::class, Video::class, Entry::class, Progress::class, Queued::class],
-    version = 1, exportSchema = false)
+@Database(entities = [Playlist::class, Video::class, Entry::class, Progress::class, Queued::class, EpisodeDetails::class],
+    version = 2, exportSchema = false)
 abstract class Store : RoomDatabase() {
     abstract fun library(): Library
 }

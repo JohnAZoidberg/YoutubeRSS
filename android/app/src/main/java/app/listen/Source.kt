@@ -1,6 +1,8 @@
 package app.listen
 
 import android.app.Application
+import android.text.Html
+import org.schabi.newpipe.extractor.stream.Description
 import androidx.room.Room
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,11 +28,18 @@ import org.schabi.newpipe.extractor.stream.StreamInfo
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 open class ListenApp : Application() {
     val downloads by lazy { Downloads(this) }
-    var source: YouTubeSource = Extractor
+    var source: YouTubeSource = Extractor { details ->
+        try {
+            library.save(details)
+            library.fillTitle(details.videoId, details.title, details.seconds)
+        } catch (_: android.database.sqlite.SQLiteException) {
+            // A full disk must not prevent streaming or viewing the fetched details.
+        }
+    }
     val commands = kotlinx.coroutines.channels.Channel<PlayerCommand>(kotlinx.coroutines.channels.Channel.UNLIMITED)
     val status = kotlinx.coroutines.flow.MutableStateFlow("")
     val format = kotlinx.coroutines.flow.MutableStateFlow("")
-    open val library by lazy { Room.databaseBuilder(this, Store::class.java, "library.db").build().library() }
+    open val library by lazy { Room.databaseBuilder(this, Store::class.java, "library.db").addMigrations(addEpisodeDetails).build().library() }
     private val lock = Mutex()
     suspend fun refresh(id: String) = lock.withLock { library.replace(snapshot(source, id)) }
 
@@ -99,12 +108,35 @@ fun selectAudio(options: List<Audio>): Audio? {
 
 class UnsupportedAudio : Exception()
 
+fun watchUrl(id: String) = "https://www.youtube.com/watch?v=$id"
+
+private fun Description?.plainText(): String {
+    if (this == null) return ""
+    return if (type() == Description.Type.HTML)
+        Html.fromHtml(content(), Html.FROM_HTML_MODE_COMPACT).toString().trim()
+    else content()
+}
+
 fun interface YouTubeSource {
+    suspend fun details(id: String): EpisodeDetails = error("No episode details")
     suspend fun firstPage(id: String): Batch = error("No playlist source")
     suspend fun resolve(id: String): Audio
 }
 
-object Extractor : YouTubeSource {
+class Extractor(private val cache: suspend (EpisodeDetails) -> Unit) : YouTubeSource {
+    override suspend fun details(id: String) = withContext(Dispatchers.IO) {
+        val page = ServiceList.YouTube.getStreamExtractor(watchUrl(id))
+        page.fetchPage()
+        val details = EpisodeDetails(id, page.name, page.uploaderName,
+            runCatching { page.uploaderUrl }.getOrDefault(""),
+            page.description.plainText(),
+            runCatching { page.uploadDate?.offsetDateTime()?.toLocalDate()?.toString() }.getOrNull(),
+            runCatching { page.length }.getOrDefault(0L),
+            runCatching { page.viewCount }.getOrDefault(-1L))
+        cache(details)
+        details
+    }
+
     override suspend fun firstPage(id: String) = withContext(Dispatchers.IO) {
         val url = "https://www.youtube.com/playlist?list=$id"
         val info = PlaylistInfo.getInfo(ServiceList.YouTube, url)
@@ -112,7 +144,13 @@ object Extractor : YouTubeSource {
         batch(url, info.name, info.relatedItems, info.nextPage)
     }
     override suspend fun resolve(id: String) = withContext(Dispatchers.IO) {
-        val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
+        val info = StreamInfo.getInfo(ServiceList.YouTube, watchUrl(id))
+        // Reuse the metadata already fetched for playback and downloads.
+        if (!info.uploaderName.isNullOrBlank() && !info.description?.content().isNullOrBlank()) {
+            cache(EpisodeDetails(id, info.name, info.uploaderName, info.uploaderUrl.orEmpty(),
+                info.description.plainText(), info.uploadDate?.offsetDateTime()?.toLocalDate()?.toString(),
+                info.duration, info.viewCount))
+        }
         selectAudio(info.audioStreams.map {
             Audio(it.content, it.format, it.codec,
                 it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP,
