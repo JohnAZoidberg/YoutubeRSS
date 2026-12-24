@@ -56,7 +56,7 @@ class Playback : MediaSessionService(), Player.Listener {
         return try {
             val audio = runBlocking { app.source.resolve(id) }
             cached = id to audio
-            app.format.value = "${audio.format} · ${audio.codec}"
+            app.format.value = listOfNotNull(audio.trackName, audio.format, audio.codec).joinToString(" · ")
             audio
         } catch (ex: Exception) {
             throw Lookup(ex)
@@ -205,7 +205,7 @@ class Playback : MediaSessionService(), Player.Listener {
         player.pause()
         app.status.value = when {
             code != null -> "Playback rejected · HTTP $code"
-            causes.any { it is UnsupportedAudio } -> "No supported audio-only stream. Video is disabled."
+            causes.any { it is UnsupportedAudio } -> "No supported original audio stream."
             causes.any { it is UnknownHostException } ||
                 error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "Offline · Check your connection."
             causes.any { it is Lookup } -> "Lookup failed · Video unavailable or access blocked."
