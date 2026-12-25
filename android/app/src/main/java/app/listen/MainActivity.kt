@@ -3,6 +3,7 @@ package app.listen
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -324,6 +325,16 @@ private fun MiniPlayer(app: ListenApp, player: MediaController?, video: Video,
 internal fun PlayerControls(app: ListenApp, player: MediaController?, video: Video) {
     val status by app.status.collectAsState()
     val format by app.format.collectAsState()
+    val deadline by app.sleepDeadline.collectAsState()
+    var remaining by remember { mutableLongStateOf(SLEEP_TIMER_MS) }
+    LaunchedEffect(deadline) {
+        val end = deadline ?: return@LaunchedEffect
+        while (true) {
+            remaining = (end - SystemClock.elapsedRealtime()).coerceAtLeast(0)
+            if (remaining == 0L) break
+            delay((remaining - 1) % 1000 + 1)
+        }
+    }
     var position by remember { mutableLongStateOf(0) }
     var duration by remember { mutableLongStateOf(0) }
     var playing by remember { mutableStateOf(false) }
@@ -339,8 +350,24 @@ internal fun PlayerControls(app: ListenApp, player: MediaController?, video: Vid
         }
     }
     Column {
-        Text(listOf(status, format, time(drag?.toLong() ?: position) + " / " + time(duration.takeIf { it > 0 } ?: (video.seconds * 1000).coerceAtLeast(0)))
-            .filter { it.isNotBlank() }.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                val length = duration.takeIf { it > 0 } ?: (video.seconds * 1000).coerceAtLeast(0)
+                Text(time(drag?.toLong() ?: position) + " / " + time(length),
+                    style = MaterialTheme.typography.labelLarge)
+                Text(listOf(status, format).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            FilterChip(
+                selected = deadline != null,
+                enabled = player != null,
+                onClick = {
+                    app.sleepDeadline.value = if (deadline == null)
+                        SystemClock.elapsedRealtime() + SLEEP_TIMER_MS else null
+                },
+                label = { Text(if (deadline == null) "Sleep 10 min" else "Cancel · ${time(remaining + 999)}") }
+            )
+        }
         Slider(drag ?: position.toFloat(), { drag = it }, valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
             enabled = duration > 0, onValueChangeFinished = {
                 drag?.let { player?.seekTo(it.toLong()) }

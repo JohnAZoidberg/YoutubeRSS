@@ -37,6 +37,7 @@ open class ListenApp : Application() {
         }
     }
     val commands = kotlinx.coroutines.channels.Channel<PlayerCommand>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+    val sleepDeadline = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
     val status = kotlinx.coroutines.flow.MutableStateFlow("")
     val format = kotlinx.coroutines.flow.MutableStateFlow("")
     open val library by lazy { Room.databaseBuilder(this, Store::class.java, "library.db").addMigrations(addEpisodeDetails).build().library() }

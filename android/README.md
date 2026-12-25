@@ -6,6 +6,11 @@ it or queue it. For a watch link with a playlist, following or opening the
 playlist highlights that video. Long-press a handle in Up Next to drag an
 upcoming episode. Tap the speed to cycle from 0.75× to 2×.
 
+Playlists and Downloads hide completed episodes by default. **Show played**
+reveals them in gray with a Played label. Tap **Hide played** to filter them
+out again. Partially played episodes stay visible with their saved position.
+Use **More → Mark unplayed** to put a completed episode back in the list.
+
 The queue holds one entry per video, even when a playlist repeats a video.
 Play now moves it to the front and keeps the previous episode in the queue.
 The first row is the current episode. Removing it while playing advances to
@@ -33,9 +38,21 @@ and description when available. Tap the channel name for its YouTube page
 or **Open in YouTube** for the original video. Opening details leaves the
 queue unchanged.
 
+Tap **Play** at the top to start or resume the episode. The current episode
+has the same controls as the mini-player, even when paused. The controls
+stay in place while you scroll through the description.
+
 The first lookup needs a connection unless playback or a download already
 saved the metadata. Details are cached by video ID. Use **Refresh details**
 to update them, including the view count.
+
+## Sleep timer
+
+Tap **Sleep 10 min** in the mini-player or the current episode’s details.
+Tap **Cancel** beside the countdown to turn it off. The timer counts down
+in real time, including pauses and changes of episode or speed. It works
+with the screen off. At zero, playback pauses without clearing the queue
+or marking the episode played. Tap **Play** to continue.
 
 ## Offline listening
 

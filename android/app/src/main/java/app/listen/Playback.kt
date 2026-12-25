@@ -1,5 +1,6 @@
 package app.listen
 
+import android.os.SystemClock
 import androidx.core.net.toUri
 import androidx.core.content.edit
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -13,6 +14,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import java.io.IOException
 import java.net.UnknownHostException
 
@@ -25,7 +27,10 @@ class Retry {
     }
 }
 
+const val SLEEP_TIMER_MS = 10 * 60 * 1000L
+
 sealed interface PlayerCommand
+private data class SleepExpired(val deadline: Long) : PlayerCommand
 data class Mark(val video: Video, val finished: Boolean) : PlayerCommand
 data class Command(val video: Video, val edit: Edit, val index: Int = 0, val completed: Boolean = false) : PlayerCommand
 private class Lookup(cause: Exception) : IOException("Lookup failed", cause)
@@ -88,6 +93,13 @@ class Playback : MediaSessionService(), Player.Listener {
         scope.launch {
             loadHead(false)
             for (command in app.commands) {
+                if (command is SleepExpired) {
+                    // Serialize expiry with changes to Up Next, including automatic advance.
+                    if (app.sleepDeadline.compareAndSet(command.deadline, null)) {
+                        player.pause()
+                    }
+                    continue
+                }
                 if (command is Mark) {
                     if (current?.id == command.video.id) {
                         player.pause()
@@ -98,9 +110,21 @@ class Playback : MediaSessionService(), Player.Listener {
                 }
                 val (video, action, index, completed) = command as Command
                 if (completed && current?.id != video.id) continue
-                val advance = completed || (action == Edit.REMOVE && player.playWhenReady)
+                val advance = action == Edit.REMOVE && player.playWhenReady
                 if (completed) db.complete(video) else db.change(video, action, index)
                 loadHead(action == Edit.NOW || advance, action == Edit.NOW)
+            }
+        }
+        scope.launch {
+            app.sleepDeadline.collectLatest { deadline ->
+                if (deadline == null) return@collectLatest
+                // elapsedRealtime includes sleep and is independent of playback speed and seeks.
+                while (true) {
+                    val remaining = deadline - SystemClock.elapsedRealtime()
+                    if (remaining <= 0) break
+                    delay(minOf(remaining, 1000L))
+                }
+                app.commands.send(SleepExpired(deadline))
             }
         }
         scope.launch {
@@ -141,7 +165,10 @@ class Playback : MediaSessionService(), Player.Listener {
         app.format.value = ""
         app.status.value = ""
         finishing = false
-        if (head == null) return
+        if (head == null) {
+            app.sleepDeadline.value = null
+            return
+        }
         val position = db.progress(head.id)?.ms ?: 0L
         current = head
         player.setMediaItem(MediaItem.Builder().setMediaId(head.id).setUri("listen://video/${head.id}")
@@ -220,6 +247,7 @@ class Playback : MediaSessionService(), Player.Listener {
         val ms = player.currentPosition
         if (!finishing && item != null && ms > 0) runBlocking { db.save(Progress(item.id, ms, false)) }
         scope.cancel()
+        app.sleepDeadline.value = null
         session.release()
         player.release()
         super.onDestroy()

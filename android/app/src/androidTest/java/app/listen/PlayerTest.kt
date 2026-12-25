@@ -1,5 +1,6 @@
 package app.listen
 
+import android.os.SystemClock
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.media3.common.C
@@ -48,6 +49,12 @@ class PlayerTest {
         ui.onNodeWithText("Play now").performClick()
         ui.waitUntil(10000) { app.status.value == "Playing" }
         ui.waitUntil(5000) { ui.onAllNodesWithText("Pause").fetchSemanticsNodes().isNotEmpty() }
+        val before = SystemClock.elapsedRealtime()
+        ui.onNodeWithText("Sleep 10 min").performClick()
+        val deadline = requireNotNull(app.sleepDeadline.value)
+        assertTrue(deadline in (before + 600000L)..(SystemClock.elapsedRealtime() + 600000L))
+        ui.onNodeWithText("Cancel ·", substring = true).performClick()
+        assertNull(app.sleepDeadline.value)
         ui.onNodeWithText("Pause").performClick()
         ui.waitUntil(5000) { app.status.value == "Paused" }
         ui.onNodeWithText("+30 s").performClick()
@@ -72,6 +79,21 @@ class PlayerTest {
         app.commands.trySend(Command(Video("third123456", "Third"), Edit.END))
         app.commands.trySend(Command(Video("blocked1234", "Second"), Edit.NEXT))
         ui.waitUntil(5000) { runBlocking { app.library.ids().size == 3 } }
+        // Advance the deadline instead of making every test run wait ten minutes.
+        ui.onNodeWithText("Sleep 10 min").performClick()
+        app.sleepDeadline.value = SystemClock.elapsedRealtime() + 500
+        ui.waitUntil(5000) { app.status.value == "Paused" && app.sleepDeadline.value == null }
+        ui.runOnIdle {
+            assertFalse(ui.activity.controller!!.playWhenReady)
+            assertTrue(ui.activity.controller!!.currentPosition >= 30000)
+        }
+        runBlocking {
+            assertEquals(listOf(videoId, "blocked1234", "third123456"), app.library.ids())
+            assertFalse(app.library.progress(videoId)!!.finished)
+        }
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Play").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Play").performClick()
+        ui.waitUntil(5000) { app.status.value == "Playing" }
         ui.runOnIdle { ui.activity.controller!!.seekTo(89500) }
         ui.waitUntil(15000) { app.status.value.contains("403") }
         assertEquals(2, attempts.get())
