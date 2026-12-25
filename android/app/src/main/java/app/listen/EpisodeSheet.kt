@@ -16,12 +16,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.media3.session.MediaController
 import kotlinx.coroutines.CancellationException
 import java.text.NumberFormat
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EpisodeSheet(app: ListenApp, video: Video, dismiss: () -> Unit) {
+fun EpisodeSheet(
+    app: ListenApp, video: Video, player: MediaController?,
+    current: Boolean, downloaded: Boolean, dismiss: () -> Unit
+) {
     var details by remember(video.id) { mutableStateOf<EpisodeDetails?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
@@ -59,6 +63,20 @@ fun EpisodeSheet(app: ListenApp, video: Video, dismiss: () -> Unit) {
                 Text("Episode details", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 TextButton(dismiss) { Text("Close") }
             }
+            if (current) {
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large) {
+                    Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        PlayerControls(app, player, video)
+                    }
+                }
+            } else {
+                Button(
+                    onClick = { app.commands.trySend(Command(video, Edit.NOW)) },
+                    enabled = player != null && (video.available || downloaded),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (video.available || downloaded) "Play" else "Unavailable") }
+            }
+            Spacer(Modifier.height(12.dp))
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(info?.title ?: video.title, style = MaterialTheme.typography.headlineSmall)
@@ -76,7 +94,7 @@ fun EpisodeSheet(app: ListenApp, video: Video, dismiss: () -> Unit) {
                     seconds.takeIf { it > 0 }?.let { time(it * 1000) },
                     info?.views?.takeIf { it >= 0 }?.let { "${NumberFormat.getIntegerInstance().format(it)} views" })
                 if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium)
-                Button({ open(watchUrl(video.id)) }, Modifier.fillMaxWidth()) { Text("Open in YouTube") }
+                OutlinedButton({ open(watchUrl(video.id)) }, Modifier.fillMaxWidth()) { Text("Open in YouTube") }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (failed) Text("Couldn’t load details. Check your connection or open the video on YouTube.")
                 if (info != null) {

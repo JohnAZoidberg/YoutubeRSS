@@ -68,20 +68,25 @@ internal fun time(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
 private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
     var detailVideo by rememberSaveable { mutableStateOf<Video?>(null) }
     val showDetails: (Video) -> Unit = { detailVideo = it }
-    detailVideo?.let { EpisodeSheet(app, it) { detailVideo = null } }
     val db = app.library
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     var input by rememberSaveable { mutableStateOf(shared) }
     var selected by rememberSaveable { mutableStateOf("") }
     var highlight by rememberSaveable { mutableStateOf("") }
-    var unplayed by rememberSaveable { mutableStateOf(false) }
+    var showPlayed by rememberSaveable { mutableStateOf(false) }
     var upNext by rememberSaveable { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val shelves by remember { db.shelves() }.collectAsState(emptyList())
     val queue by remember { db.queue() }.collectAsState(emptyList())
     val downloads by app.downloads.states.collectAsState(emptyMap())
+    val current = queue.firstOrNull()
+    detailVideo?.let { video ->
+        EpisodeSheet(app, video, player, current?.id == video.id, downloads[video.id]?.saved == true) {
+            detailVideo = null
+        }
+    }
     val offline = selected == "#downloads"
     val ids = if (offline) downloads.keys.toList() else emptyList()
     val episodes by remember(selected, ids) {
@@ -113,7 +118,6 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
                 Refresh.schedule(app)
                 selected = id
                 upNext = false
-                unplayed = false
                 input = ""
             } catch (ex: Exception) {
                 ensureActive()
@@ -132,7 +136,7 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
                 selected = "#downloads"
                 upNext = false
                 highlight = ""
-                unplayed = false
+                showPlayed = false
                 message = ""
             }) { Text("Downloads") }
             Spacer(Modifier.weight(1f))
@@ -153,7 +157,8 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
                 if (list != null) Button({
                     focus.clearFocus()
                     highlight = video.orEmpty()
-                    unplayed = false
+                    // An explicitly shared video should still be visible if already played.
+                    showPlayed = video != null
                     if (shelves.any { it.playlist.id == list }) {
                         selected = list
                         input = ""
@@ -180,33 +185,43 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
                         trailingContent = { TextButton({
                             selected = row.playlist.id
                             highlight = ""
-                            unplayed = false
+                            showPlayed = false
                         }) { Text("Open") } })
                 }
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(unplayed, { unplayed = !unplayed }, { Text("Unplayed") })
+                FilterChip(showPlayed, { showPlayed = !showPlayed }, {
+                    Text(if (showPlayed) "Hide played" else "Show played")
+                })
                 Spacer(Modifier.weight(1f))
                 if (!offline) TextButton({ refresh(selected) }, enabled = !busy) { Text("Refresh") }
             }
             val state = rememberLazyListState()
+            val visible = if (showPlayed) episodes else episodes.filter { it.finished != true }
             LaunchedEffect(highlight, episodes.size) {
-                val index = episodes.indexOfFirst { it.video.id == highlight }
-                if (index >= 0 && !unplayed) state.scrollToItem(index)
+                val index = visible.indexOfFirst { it.video.id == highlight }
+                if (index >= 0) state.scrollToItem(index)
             }
             LazyColumn(Modifier.weight(1f), state) {
                 if (offline && episodes.isEmpty()) item {
                     Text("Choose More → Download on an episode to save it here.")
                 }
-                items(episodes.filter { !unplayed || it.finished != true }) { row ->
+                if (visible.isEmpty() && episodes.isNotEmpty()) item {
+                    Text("All episodes played. Tap Show played to see them again.",
+                        Modifier.padding(vertical = 20.dp))
+                }
+                items(visible) { row ->
                     val v = row.video
                     val download = downloads[v.id]
                     var menu by remember(v.id) { mutableStateOf(false) }
                     ListItem(modifier = Modifier.clickable(onClickLabel = "Episode details") { showDetails(v) },
                         colors = ListItemDefaults.colors(containerColor = if (v.id == highlight)
                         MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
-                        headlineContent = { Text(v.title) },
+                        headlineContent = {
+                            Text(v.title, color = if (row.finished == true)
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f) else Color.Unspecified)
+                        },
                         supportingContent = {
                             Column {
                                 Text(when {
@@ -246,7 +261,7 @@ private fun Screen(app: ListenApp, player: MediaController?, shared: String) {
                 }
             }
         }
-        queue.firstOrNull()?.let { video ->
+        current?.let { video ->
             MiniPlayer(app, player, video, downloads[video.id], showDetails) { downloadAction(video) }
         }
     }
@@ -290,22 +305,6 @@ private fun downloadActionLabel(state: Download?) = when {
 @Composable
 private fun MiniPlayer(app: ListenApp, player: MediaController?, video: Video,
                        download: Download?, showDetails: (Video) -> Unit, onDownload: () -> Unit) {
-    val status by app.status.collectAsState()
-    val format by app.format.collectAsState()
-    var position by remember { mutableLongStateOf(0) }
-    var duration by remember { mutableLongStateOf(0) }
-    var playing by remember { mutableStateOf(false) }
-    var speed by remember { mutableFloatStateOf(1f) }
-    var drag by remember { mutableStateOf<Float?>(null) }
-    LaunchedEffect(player) {
-        if (player != null) while (true) {
-            position = player.currentPosition
-            duration = player.duration.coerceAtLeast(0)
-            playing = player.playWhenReady
-            speed = player.playbackParameters.speed
-            delay(200)
-        }
-    }
     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -316,21 +315,44 @@ private fun MiniPlayer(app: ListenApp, player: MediaController?, video: Video,
                 TextButton(onDownload) { Text(downloadActionLabel(download)) }
             }
             if (download != null) Text(download.label, style = MaterialTheme.typography.bodySmall)
-            Text(listOf(status, format, time(drag?.toLong() ?: position) + " / " + time(duration.takeIf { it > 0 } ?: (video.seconds * 1000).coerceAtLeast(0)))
-                .filter { it.isNotBlank() }.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall)
-            Slider(drag ?: position.toFloat(), { drag = it }, valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
-                enabled = duration > 0, onValueChangeFinished = {
-                    drag?.let { player?.seekTo(it.toLong()) }
-                    drag = null
-                })
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton({ player?.seekBack() }) { Text("−15 s") }
-                Button({
-                    if (playing) player?.pause() else app.commands.trySend(Command(video, Edit.NOW))
-                }, enabled = player != null) { Text(if (playing) "Pause" else "Play") }
-                TextButton({ player?.seekForward() }) { Text("+30 s") }
-                TextButton({ player?.setPlaybackSpeed(if (speed >= 2f) 0.75f else speed + .25f) }) { Text("${speed}×") }
-            }
+            PlayerControls(app, player, video)
+        }
+    }
+}
+
+@Composable
+internal fun PlayerControls(app: ListenApp, player: MediaController?, video: Video) {
+    val status by app.status.collectAsState()
+    val format by app.format.collectAsState()
+    var position by remember { mutableLongStateOf(0) }
+    var duration by remember { mutableLongStateOf(0) }
+    var playing by remember { mutableStateOf(false) }
+    var speed by remember { mutableFloatStateOf(1f) }
+    var drag by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(player, video.id) {
+        if (player != null) while (true) {
+            position = player.currentPosition
+            duration = player.duration.coerceAtLeast(0)
+            playing = player.playWhenReady
+            speed = player.playbackParameters.speed
+            delay(200)
+        }
+    }
+    Column {
+        Text(listOf(status, format, time(drag?.toLong() ?: position) + " / " + time(duration.takeIf { it > 0 } ?: (video.seconds * 1000).coerceAtLeast(0)))
+            .filter { it.isNotBlank() }.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall)
+        Slider(drag ?: position.toFloat(), { drag = it }, valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
+            enabled = duration > 0, onValueChangeFinished = {
+                drag?.let { player?.seekTo(it.toLong()) }
+                drag = null
+            })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton({ player?.seekBack() }) { Text("−15 s") }
+            Button({
+                if (playing) player?.pause() else app.commands.trySend(Command(video, Edit.NOW))
+            }, enabled = player != null) { Text(if (playing) "Pause" else "Play") }
+            TextButton({ player?.seekForward() }) { Text("+30 s") }
+            TextButton({ player?.setPlaybackSpeed(if (speed >= 2f) 0.75f else speed + .25f) }) { Text("${speed}×") }
         }
     }
 }
